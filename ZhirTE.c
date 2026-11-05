@@ -24,6 +24,7 @@ struct Window *TextEditor;
 #define FONT_H 16
 #define FRAME_DIV 10000
 #define BORDER 1 // толщина рамки
+#define NUMBER_LINE 31
 #define TITLE_H 20
 #define FG_COLOR 0xBBBBBBBB
 
@@ -32,6 +33,7 @@ u32 curx = 0, cury = 36;
 u32 cur_row = 0, cur_col = 0;
 u32 scroll_top = 0;
 u32 frame = 0;
+volatile u32 fb_addr,fb_size,fb_size_withoutlastline,fb_lastline_addr,fb_onelinesize,fb_secondline_addr, screen_height;
 bool dirty = true;
 bool last_phase;
 bool phase = false;
@@ -126,7 +128,7 @@ static void follow_cursor(void)
 
     if (rows == 0)
         return;
-    if (cur_row < scroll_top)
+    if (cur_row <= scroll_top && cur_row >= 0)
         scroll_top = cur_row;
     if (cur_row >= scroll_top + rows)
         scroll_top = cur_row + 1 - rows;
@@ -155,6 +157,7 @@ static bool new_line(){
     tb.lines[cur_row].capacity = 0;
     tb.count++;
 
+    follow_cursor();
     return true;
 }
 
@@ -170,6 +173,7 @@ static void backspace(){
         cur_col = tb.lines[cur_row].len;
         tb.count--;
     }
+    follow_cursor();
     dirty = true;
 }
 
@@ -241,6 +245,30 @@ static bool save_text(void) {
     return true;
 }
 
+static void move_up_down(bool up) {
+    if (up && cur_row >= scroll_top && cur_row > 0)
+        cur_row--;
+
+    if (!up && cur_row + 1 < tb.count)
+        cur_row++;
+
+    if (cur_col > tb.lines[cur_row].len)
+        cur_col = tb.lines[cur_row].len;
+
+    follow_cursor();
+    dirty = true;
+}
+
+static void move_left_right(bool left) {
+    if (left && cur_col > 0)
+        cur_col--;
+
+    if (!left && cur_col <= tb.lines[cur_row].len)
+        cur_col++;
+    
+    follow_cursor();
+    dirty = true;
+}
 
 static void poll_keyboard(void) {
     bool *key_state_matrix = get_key_state_matrix();
@@ -260,36 +288,48 @@ static void poll_keyboard(void) {
                 u32 space = 4 - (cur_col % 4);
                 while (space--)
                     put_key(' ');
-                changed = true;
                 continue;
             }
             if (code == 0x1C) {
                 new_line();
-                changed = true;
                 continue;
             }
             if (code == 0x0E) {
                 backspace();
-                changed = true;
                 continue;
             }
             if (code == 0x3A) {
                 shift = !shift;
-                changed = true;
                 continue;
             }
             if (ctrl && code == 0x1F) {
                 save_text();
                 continue;
             }
+            if (code == 0x48) {
+                move_up_down(true);
+                continue;
+            }
+            if (code == 0x50) {
+                move_up_down(false);
+                continue;
+            }
+            if (code == 0x4B) {
+                move_left_right(true);
+                continue;
+            }
+            if (code == 0x4D) {
+                move_left_right(false);
+                continue;
+            }
             if (ch >= 32 && ch <= 126) {
                 put_key(ch);
-                changed = true;
                 continue;
             }
         }
     }
 }
+
 
 static void te_reset_state(void) {
     u32 i;
@@ -317,7 +357,8 @@ static void te_reset_state(void) {
 }
 
 static void redraw(void) {
-    u32 px = BORDER, py = TITLE_H;
+    u32 px = NUMBER_LINE, py = TITLE_H;
+    u32 px_number = BORDER;
     u32 rows = win_rows();
     u32 cols = win_cols();
 
@@ -328,10 +369,22 @@ static void redraw(void) {
         if (source_row >= tb.count)
             break;
 
+        u32 number = source_row + 1; // Нумерация начинается с 1
+        char digits[10];
+        u32 digit_count = 0;
+
+        do {
+            digits[digit_count++] = (char)('0' + number % 10);
+            number /= 10;
+        } while (number > 0);
+
+        for (u32 d = 0; d < digit_count; d++) {
+            draw_char(TextEditor, (u8)digits[digit_count - 1 - d], px_number + d * (FONT_W + 1), py + r * FONT_H, 0xBBAAAAAA);
+        }
+
         Line *line = &tb.lines[source_row];
         for (u32 c = 0; c < line->len && c < cols; c++) {
-            draw_char(TextEditor, (u8)line->data[c],
-                    px + c * (FONT_W + 1), py + r * FONT_H, 0xFFFFFFFF);
+            draw_char(TextEditor, (u8)line->data[c], px + c * (FONT_W + 1), py + r * FONT_H, 0xFFFFFFFF);
         }
     }
 
@@ -406,13 +459,14 @@ static void TE() {
 
     te_reset_state();
 
-    char letter = find_letter();
+    // char letter = find_letter();
+    char letter = 'B';
     if (!letter)
         return;
 
-    text_file = open(letter, "/first.py");
+    text_file = open(letter, "/python.py");
     if (!text_file)
-        text_file = create_file(letter, "/first.py");
+        text_file = create_file(letter, "/python.py");
     
     if (!text_file)
         return;
@@ -421,6 +475,16 @@ static void TE() {
     load_text(text_file);
 
     while(1) {
+
+        screen_height = TextEditor->height;
+
+        fb_addr = (i_ptr)(TextEditor->buffer+TextEditor->width*20);
+        fb_size = (i_ptr)(TextEditor->buffer_size*4-TextEditor->width*80);
+        fb_size_withoutlastline = (i_ptr)(TextEditor->width*(screen_height-16)*4);
+        fb_lastline_addr = fb_addr+fb_size_withoutlastline;
+        fb_onelinesize = TextEditor->width*16*4;
+        fb_secondline_addr = fb_addr+fb_onelinesize;
+
         if (window_is_active(TextEditor))
             poll_keyboard();
 

@@ -4,16 +4,16 @@
  */
 
 /*
-Это основной модуль Windows Manager.
+ Э то основн*ой модуль Windows Manager.
 
-Если у вас есть замечания, идеи как можно оптимизировать или какие-нибудь новые функции.
-Пишите мне в ТГ (ссылка в описании на github) или в самом github в кладке "issues".
+ Если у вас есть замечания, идеи как можно оптимизировать или какие-нибудь новые функции.
+ Пишите мне в ТГ (ссылка в описании на github) или в самом github в кладке "issues".
 
-Если вы пишите приложение, добавляйте их в свой репозиторий и пишите мне, чтобы я добавил вас, как создателя того или иного приложения.
-В будущем будет создан сайт, где будут добавлены все приложения и их создатели.
+ Если вы пишите приложение, добавляйте их в свой репозиторий и пишите мне, чтобы я добавил вас, как создателя того или иного приложения.
+ В будущем будет создан сайт, где будут добавлены все приложения и их создатели.
 
-Удачи в написании приложений, жду ваши работы.
-*/
+ Удачи в написании приложений, жду ваши работы.
+ */
 
 
 #include "WM_types.h"
@@ -314,7 +314,7 @@ static void restore_rect_from_background(s32 x, s32 y, s32 w, s32 h) {
     for (s32 row = 0; row < h; row++) {
         u8 *dst = second_buffer + (y + row) * fb->screen_pitch + x * fb->bpp;
         u8 *src = (u8 *)desktop_background_buffer +
-                  ((y + row) * (fb->screen_pitch / 4) + x) * sizeof(u32);
+        ((y + row) * (fb->screen_pitch / 4) + x) * sizeof(u32);
 
         memcpy(dst, src, (u32)w * sizeof(u32));
     }
@@ -609,7 +609,7 @@ static void draw_icons_window(Window *window) {
 
             u32 px = icon_pos + 20 + dx;
             u32 py = 5 + dy;
-                
+
             put_pixel_window(window, px, py, 0x00000000);
         }
     }
@@ -621,7 +621,6 @@ static void draw_window_content(Window *window) {
     draw_icons_window(window);
 }
 
-/*
 void desktop_fill_rect(s32 x, s32 y, s32 width, s32 height, u32 color) {
     for (u32 row = 0; row < height; row++) {
         for (u32 col = 0; col < width; col++) {
@@ -644,22 +643,21 @@ void desktop_draw_string(const char *text, u32 x, u32 y, u32 color) {
             for (u32 col = 0; col < 8; col++) {
                 if (bits & (0x80 >> col))
                     put_pixel(x + col, y + row, color);
+                }
             }
-        }
 
-        x += 8;
+            x += 8;
     }
 }
 
 static void draw_desktop() {
-    // for (u32 i = 0; i < desktop_icon_count; i++){
-    //     DesktopIcon *icon = &desktop_icons[i];
-    //     printf("before icon draw\n");
-    //     icon->draw(icon->x, icon->y, icon->size);
-    //     printf("after icon draw\n");
-    // }
+    for (u32 i = 0; i < desktop_icon_count; i++){
+        DesktopIcon *icon = &desktop_icons[i];
+        printf("before icon draw\n");
+        icon->draw(icon->x, icon->y, icon->size);
+        printf("after icon draw\n");
+    }
 }
-*/
 
 static void wm_render(void) {
     if (!active_window || !active_window->full_screen){
@@ -819,7 +817,7 @@ static void drawimage(Window *window, struct image*img,int startx,int starty)
 
 static void window_render(Window *window) {
     clearframe_win(window, 0xFFAAAAAA);
-    
+
     window_fill_rect(window, 0, 0, window->width, 20, 0xFFFFFFFF);
 
     draw_string(window, window->name, 5, 2, 0x000000);
@@ -872,12 +870,12 @@ static void window_destroy(Window *window) {
         return;
 
     window_restore_old_area(window);
-    
+
     u32 index = 0;
 
     while (index < window_count && z_order[index] != window)
         index++;
-    
+
     if (index >= window_count)
         return;
 
@@ -993,13 +991,13 @@ static void init_WM() {
                     break;
                 }
             }
-        }   
+        }
 
         if (left_pressed) {
             Window *hit = 0;
             for (u32 i = window_count; i > 0; i--){
                 Window *window = z_order[i - 1];
-                
+
                 if (window->invisible)
                     continue;
 
@@ -1144,7 +1142,7 @@ static void init_WM() {
             size_changed = false;
             dragging = false;
         }
-    
+
         bool mouse_changed = mouse_x != old_mouse_x || mouse_y != old_mouse_y;
 
         if (changed || mouse_changed) {
@@ -1195,7 +1193,7 @@ INIT void init(void* _resolve_function(char* name))
     register_function("_compositor_present", compositor_present, "Draw in main framebuffer");
     register_function("_window_is_active", window_is_active, "Check active window");
     register_function("_window_resize", window_resize, "Change size window");
-    
+
     create_task("Windows_Manager", init_WM);
 }
 
