@@ -22,9 +22,9 @@ void (*compositor_present)();
 void (*drawimage)(Window *window, u32 *image, u32 width, u32 height, u32 start_x, u32 start_y);
 bool (*window_is_active)(Window *window);
 
-struct task *window_task;
+static struct task *window_task;
 
-struct Window *Programs;
+static struct Window *Programs;
 
 static void resize_text_editor(Window *window, s32 old_width, s32 old_height) {
     if (!window || !window->buffer || window->width < 16 || window->height < 36)
@@ -43,13 +43,14 @@ static void resize_text_editor(Window *window, s32 old_width, s32 old_height) {
 #define MAX_LEN_NAME 10
 #define SIZE_ICON 64  //размер иконки 64x64
 
-u32 row = START_TEXT;
-u32 col = HEIGHT_PROG;
-u32 text_width = 0;
-u32 len_name = 0;
+static u32 row = START_TEXT;
+static u32 col = HEIGHT_PROG;
+static u32 text_width = 0;
+static u32 len_name = 0;
 
 static void clearframe_program(u32 color) {
-    window_fill_rect(Programs, 0, 0, Programs->width, Programs->height, color);
+    if (Programs && Programs->height > 20)
+        window_fill_rect(Programs, 0, 20, Programs->width, Programs->height - 20, color);
 }
 
 static void draw_icon_program(u32 *icon) {
@@ -297,7 +298,7 @@ static u32 parse_octal(const char *str, size_t size) {
     return val;
 }
 
-static u32 icons[64*64*64] = {0};
+static u32 icons[64*64*16] = {0};
 static char names[64*64] = {0};
 static u32 lastclicktime[64] = {0};
 static u32 cur_header_idx = 0;

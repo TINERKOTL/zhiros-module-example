@@ -35,6 +35,9 @@ u32 (*getticks)();
 void (*yield)();
 bool (*kill)(u32 tid);
 static bool (*unload_mod)(u32 idx);
+
+struct rtc_time (*get_time)();
+
 struct module_info* (*get_module_array)();
 
 struct task* (*create_task)(char *name, void* function);
@@ -48,29 +51,30 @@ struct fb_info* fb;
 static DirtyRect dirty = {0,0,0,0, false};
 
 #define MAX_WINDOWS 8
+#define MAX_WINDOW_NAME_LENGTH 128
 #define MAX_WINDOW_WIDTH 800
 #define MAX_WINDOW_HEIGHT 600
 #define MAX_DESKTOP_ICONS 16
-#define menu_bar 25
+#define menu_bar 20
 #define MENU_BAR_ITEM_WIDTH 180
 
-bool changed = false;
+static bool changed = false;
 
-u8 *second_buffer = 0;
-u32 second_buffer_size = 0;
-u32 mouse_x = 0, mouse_y = 0;
-s32 prev_mouse_x = -1, prev_mouse_y = -1;
+static u8 *second_buffer = 0;
+static u32 second_buffer_size = 0;
+static u32 mouse_x = 0, mouse_y = 0;
+static s32 prev_mouse_x = -1, prev_mouse_y = -1;
 
-Window windows[MAX_WINDOWS];
-Window *z_order[MAX_WINDOWS];
-u32 window_count = 0;
-u32 active_index = 0;
-u32 fps_frames = 0;
-u32 fps_last_tick = 0;
-u32 fps_value = 0;
-Window *active_window = 0;
-s32 first_icon_x = 24, first_icon_y = 24, icon_size = 40;
-DesktopIcon desktop_icons[MAX_DESKTOP_ICONS];
+static Window windows[MAX_WINDOWS];
+static Window *z_order[MAX_WINDOWS];
+static u32 window_count = 0;
+static u32 active_index = 0;
+static u32 fps_frames = 0;
+static u32 fps_last_tick = 0;
+static u32 fps_value = 0;
+static Window *active_window = 0;
+static s32 first_icon_x = 24, first_icon_y = 24, icon_size = 40;
+static DesktopIcon desktop_icons[MAX_DESKTOP_ICONS];
 u32 desktop_icon_count = 0;
 
 static s32 SW, SH, PP;
@@ -85,12 +89,11 @@ static u32 *vram;
 //     return true;
 // }
 
-static inline void cpy32(void *d, const void *s, u32 n) {
-    asm volatile("rep movsl" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
+static void cpy32(void *d, const void *s, u32 n) {
+    asm volatile("cld; rep movsl" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
 }
-
-static inline void set32(void *d, u32 v, u32 n) {
-    asm volatile("rep stosl" : "+D"(d), "+c"(n) : "a"(v) : "memory");
+static void set32(void *d, u32 v, u32 n) {
+    asm volatile("cld; rep stosl" : "+D"(d), "+c"(n) : "a"(v) : "memory");
 }
 
 static s32 dirty_min(s32 a, s32 b) {
@@ -271,13 +274,23 @@ static s32 win_rows(Window *window) {
 }
 
 static Window *window_create(char *name) {
-    if (window_count >= MAX_WINDOWS)
+    if (window_count >= MAX_WINDOWS || !name)
         return 0;
 
     Window *window = free_window_slot();
 
     if (!window)
         return 0;
+
+    char *names = 0;
+
+    // u32 name_length = 0;
+    // while (name_length + 1 < MAX_WINDOW_NAME_LENGTH && name[name_length])
+    // {
+    //     names[name_length] = name[name_length];
+    //     name_length++;
+    // }
+    // names[name_length] = '\0';
 
     memset(window, 0, sizeof(*window));
 
@@ -290,7 +303,7 @@ static Window *window_create(char *name) {
     window->name = name;
     window->full_screen = false;
 
-    window->buffer_size = window->width*window->height*sizeof(u32);
+    window->buffer_size = window->width*window->height;
     window->can_close = true;
 
     window->buffer = alloc(window->buffer_size * sizeof(u32));
@@ -503,7 +516,9 @@ static void window_fill_rect(Window *window, u32 x, u32 y, u32 width, u32 height
     set32(first_row, color, (u32)sw);
 
     for (s32 row = 1; row < sh; row++) {
-        cpy32(window->buffer + (u32)(sy + row) * w32 + (u32)sx, first_row, (u32)sw);
+    u32 *dst = window->buffer + (u32)(sy + row) * w32 + (u32)sx;
+        for (s32 i = 0; i < sw; i++)
+            dst[i] = first_row[i];
     }
 }
 
@@ -738,6 +753,35 @@ static void draw_desktop() {
     }
 }
 
+static void draw_time_for_bar() {
+    if(!get_time) return;
+    struct rtc_time time_now = get_time();
+    char time[6];
+    char hour = (time_now.hour +3) % 24;
+    time[0] = '0' + hour/10;
+    time[1] = '0' + hour%10;
+    time[2] = ':';
+    time[3] = '0' + time_now.minute/10;
+    time[4] = '0' + time_now.minute%10;
+    time[5] = '\0';
+    desktop_draw_string(time,SW-40,menu_bar/2 - 8,0xFFFFFFFF);
+
+    u32 year = time_now.year + 2000;
+    char date[11];
+    date[0] = '0' + time_now.day/10;
+    date[1] = '0' + time_now.day%10;
+    date[2] = '.';
+    date[3] = '0' + time_now.month/10;
+    date[4] = '0' + time_now.month%10;
+    date[5] = '.';
+    date[6] = '0' + year/1000;
+    date[7] = '0' + (year/100)%10;
+    date[8] = '0' + (year/10)%10;
+    date[9] = '0' + year%10;
+    date[10] = '\0';
+    desktop_draw_string(date,SW-140,menu_bar/2 - 8,0xFFFFFFFF);
+}
+
 s32 highlighted_bar_item = -1;
 static s32 highlighting_window_from_bar(u32 x) {
     u32 item = 0;
@@ -759,7 +803,7 @@ static s32 highlighting_window_from_bar(u32 x) {
 
 static void program_bar() {
     desktop_fill_rect(0, 0, SW, menu_bar, 0xFF333333);
-
+    
     u32 item = 0;
     for (u32 i = 0; i < window_count; i++) {
         Window *window = z_order[i];
@@ -778,6 +822,8 @@ static void program_bar() {
 
         item++;
     }
+
+    draw_time_for_bar();
 }
 
 static void wm_render(void) {
@@ -848,9 +894,9 @@ static void restore_window_from_bar(u32 x, u32 y) {
     }
 }
 
-static void window_resize(Window *window, s32 new_width, s32 new_height) {
+static u32 window_resize(Window *window, s32 new_width, s32 new_height) {
     if (!window || new_width <= 0 || new_height <= 0)
-        return;
+        return 0;
 
     s32 old_x = window->x;
     s32 old_y = window->y;
@@ -868,13 +914,13 @@ static void window_resize(Window *window, s32 new_width, s32 new_height) {
     }
 
     if (nw == (u32)window->width && nh == (u32)window->height)
-        return;
+        return 1;
 
     dirty_rect_union(old_x, old_y, old_w, old_h);
 
     u32 *new_buffer = alloc(nw * nh * sizeof(u32));
     if (!new_buffer)
-        return;
+        return 0;
 
     set32(new_buffer, 0xFF000000, nw * nh);
 
@@ -896,6 +942,8 @@ static void window_resize(Window *window, s32 new_width, s32 new_height) {
 
     if (window->on_resize)
         window->on_resize(window, old_w, old_h);
+
+    return 1;
 }
 
 static void window_switch_next()
@@ -1016,9 +1064,11 @@ static void window_destroy(Window *window) {
         return;
 
     if(!window->can_close)
-        return;
+        return ;
 
     window_restore_old_area(window);
+    if (window->on_close)
+        window->on_close(window);
 
     u32 index = 0;
 
@@ -1339,8 +1389,8 @@ static void init_WM() {
                 value /= 10;
             } while (value);
 
-            desktop_draw_string(&tick_text[pos], SW-30, 0, 0xFFFFFFFF);
-            dirty_rect_union(SW-30, 0, SW, 20);
+            desktop_draw_string(&tick_text[pos], SW-30, SH-22, 0xFFFFFFFF);
+            dirty_rect_union(SW-30, SH-20, SW, SH-2);
 
             fps_on_present();
             present_framebuffer();
@@ -1353,7 +1403,7 @@ static void init_WM() {
         old_left = left;
         old_right = right;
 
-        sleep_ms(5);
+        sleep_ms(3);
     }
 }
 
@@ -1379,6 +1429,7 @@ INIT void init(void* _resolve_function(char* name))
     unload_mod = _resolve_function("_unload_mod");
     get_key_state_matrix = _resolve_function("_get_key_state_matrix");
     get_module_array = _resolve_function("_get_module_array");
+    get_time = _resolve_function("_get_time");
 
     register_function("_window_create", window_create, "Create window");
     register_function("_window_render", window_render, "Render window");

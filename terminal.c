@@ -88,11 +88,11 @@ const u32 icon[64*64] = {
 };
 
 static Window *terminal_window;
-struct task *terminal_task;
+static struct task *terminal_task;
 
 static s32 curx=0, cury=20;
-volatile u32 fb_addr,fb_size,fb_size_withoutlastline,fb_lastline_addr,fb_onelinesize,fb_secondline_addr;
-volatile u32 screen_height = 0;
+static volatile u32 fb_addr,fb_size,fb_size_withoutlastline,fb_lastline_addr,fb_onelinesize,fb_secondline_addr;
+static volatile u32 screen_height = 0;
 
 static void clearframe_hook() {
     memset((void*)fb_addr, 0, fb_size);
@@ -172,8 +172,8 @@ static void putchar_color_hook(char chr, u32 color)
 static char kb_buffer[KB_BUF_SIZE];
 static u32 kb_head = 0, kb_tail = 0;
 
-bool shift_pressed = false;
-bool right_shift_pressed = false;
+static bool shift_pressed = false;
+static bool right_shift_pressed = false;
 
 
 static void keyboard_isr_handler(u8 key)
